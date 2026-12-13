@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/utils/app_error_mapper.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../models/apartment_group.dart';
 import '../../models/billing_period.dart';
@@ -95,11 +96,16 @@ class _AddDepositSheetState extends ConsumerState<AddDepositSheet> {
           note: _noteCtrl.text,
         );
       }
+      HapticFeedback.mediumImpact();
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        final s = AppStrings.of(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppErrorMapper.toUserMessage(e, isArabic: s.isArabic)),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);

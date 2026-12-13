@@ -11,14 +11,18 @@ class ExpenseTile extends StatelessWidget {
     super.key,
     required this.expense,
     required this.currency,
+    this.totalMemberCount,
     this.canDelete = false,
     this.onDelete,
+    this.onTap,
   });
 
   final Expense expense;
   final String currency;
+  final int? totalMemberCount;
   final bool canDelete;
   final VoidCallback? onDelete;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -26,108 +30,136 @@ class ExpenseTile extends StatelessWidget {
     final theme = Theme.of(context);
     final dateText = DateFormat('d MMM').format(expense.date);
 
+    final showCustomSplitBadge = expense.hasCustomParticipants &&
+        totalMemberCount != null &&
+        expense.participantIds.length < totalMemberCount!;
+
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: expense.category.color.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: BoxDecoration(
+                  color: expense.category.color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  expense.category.icon,
+                  color: expense.category.color,
+                  size: 22,
+                ),
               ),
-              child: Icon(
-                expense.category.icon,
-                color: expense.category.color,
-                size: 22,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    expense.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        '${expense.paidByName} • $dateText',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      expense.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: (expense.isFromPool
-                                  ? AppColors.warning
-                                  : AppColors.secondary)
-                              .withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          expense.isFromPool ? s.sharedPool : s.outOfPocket,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            color: expense.isFromPool
-                                ? AppColors.warning
-                                : AppColors.secondary,
+                    ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '${expense.paidByName} • $dateText',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: (expense.isFromPool
+                                    ? AppColors.warning
+                                    : AppColors.secondary)
+                                .withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            expense.isFromPool ? s.sharedPool : s.outOfPocket,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: expense.isFromPool
+                                  ? AppColors.warning
+                                  : AppColors.secondary,
+                            ),
+                          ),
+                        ),
+                        if (showCustomSplitBadge)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.primary
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '👥 ${expense.participantIds.length}/$totalMemberCount',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (expense.note.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        expense.note,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant
+                              .withValues(alpha: 0.8),
                         ),
                       ),
                     ],
-                  ),
-                  if (expense.note.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      expense.note,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant
-                            .withValues(alpha: 0.8),
-                      ),
-                    ),
                   ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    CurrencyFormatter.format(expense.amount, currency),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (canDelete && onDelete != null)
+                    IconButton(
+                      onPressed: onDelete,
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      color: theme.colorScheme.onSurfaceVariant,
+                      constraints:
+                          const BoxConstraints(minWidth: 40, minHeight: 36),
+                      padding: EdgeInsets.zero,
+                      tooltip: s.delete,
+                    ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  CurrencyFormatter.format(expense.amount, currency),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                if (canDelete && onDelete != null)
-                  IconButton(
-                    onPressed: onDelete,
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                    color: theme.colorScheme.onSurfaceVariant,
-                    visualDensity: VisualDensity.compact,
-                    tooltip: s.delete,
-                  ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

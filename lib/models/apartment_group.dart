@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'house_chore.dart';
+
 class GroupMember {
   const GroupMember({
     required this.uid,
@@ -55,6 +57,7 @@ class ApartmentGroup {
     required this.members,
     required this.createdAt,
     this.activePeriodId,
+    this.chores = const [],
   });
 
   final String id;
@@ -66,6 +69,7 @@ class ApartmentGroup {
   final Map<String, GroupMember> members;
   final String? activePeriodId;
   final DateTime createdAt;
+  final List<HouseChore> chores;
 
   bool isLeader(String uid) => leaderId == uid;
 
@@ -88,6 +92,7 @@ class ApartmentGroup {
         'members': members.map((k, v) => MapEntry(k, v.toMap())),
         'activePeriodId': activePeriodId,
         'createdAt': Timestamp.fromDate(createdAt),
+        'chores': chores.map((c) => c.toMap()).toList(),
       };
 
   factory ApartmentGroup.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -100,6 +105,12 @@ class ApartmentGroup {
       }
     });
 
+    final rawChores = data['chores'] as List? ?? const [];
+    final parsedChores = rawChores
+        .whereType<Map<String, dynamic>>()
+        .map(HouseChore.fromMap)
+        .toList();
+
     return ApartmentGroup(
       id: doc.id,
       name: data['name'] as String? ?? 'My Apartment',
@@ -110,6 +121,7 @@ class ApartmentGroup {
       members: parsedMembers,
       activePeriodId: data['activePeriodId'] as String?,
       createdAt: _parseDate(data['createdAt']),
+      chores: parsedChores,
     );
   }
 }

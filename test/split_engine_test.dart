@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sakan_split/core/services/split_engine.dart';
+import 'package:sakan_split/core/utils/settlement_share_formatter.dart';
 import 'package:sakan_split/models/apartment_group.dart';
+import 'package:sakan_split/models/billing_period.dart';
 import 'package:sakan_split/models/expense.dart';
+import 'package:sakan_split/models/house_chore.dart';
 import 'package:sakan_split/models/pool_deposit.dart';
 import 'package:sakan_split/models/settlement.dart';
 
@@ -76,7 +79,6 @@ void main() {
         expect(s.netBalance, 100);
       }
 
-      // Pool should refund 100 to each of the 3 members
       expect(report.transfers.length, 3);
       for (final t in report.transfers) {
         expect(t.fromId, SettlementTransfer.poolEntityId);
@@ -134,11 +136,10 @@ void main() {
       expect(report.evenShare, 500);
       expect(report.remainingPoolCash, 300);
 
-      expect(report.summaryFor('u1')!.netBalance, 1000); // Ali
-      expect(report.summaryFor('u2')!.netBalance, -200); // Omar
-      expect(report.summaryFor('u3')!.netBalance, -500); // Sami
+      expect(report.summaryFor('u1')!.netBalance, 1000);
+      expect(report.summaryFor('u2')!.netBalance, -200);
+      expect(report.summaryFor('u3')!.netBalance, -500);
 
-      // Sum of transfers to Ali should equal 1000 (300 from pool + 500 Sami + 200 Omar)
       final totalToAli = report.transfers
           .where((t) => t.toId == 'u1')
           .fold<double>(0, (sum, t) => sum + t.amount);
@@ -146,7 +147,7 @@ void main() {
       expect(report.transfers.length, 3);
     });
 
-    test('pure out-of-pocket expenses with zero pool deposits', () {
+    test('custom participantIds charges only selected roommates', () {
       final expenses = [
         Expense(
           id: 'e1',
@@ -154,6 +155,54 @@ void main() {
           amount: 900,
           category: ExpenseCategory.rent,
           paymentSource: PaymentSource.outOfPocket,
+          paidById: ali.uid,
+          paidByName: ali.displayName,
+          note: '',
+          date: now,
+          createdAt: now,
+        ),
+        Expense(
+          id: 'e2',
+          title: 'Late-night pizza (Ali & Omar only)',
+          amount: 200,
+          category: ExpenseCategory.food,
+          paymentSource: PaymentSource.outOfPocket,
+          paidById: omar.uid,
+          paidByName: omar.displayName,
+          note: '',
+          date: now,
+          createdAt: now,
+          participantIds: const ['u1', 'u2'],
+        ),
+      ];
+
+      final report = SplitEngine.calculate(
+        members: members,
+        deposits: const [],
+        expenses: expenses,
+      );
+
+      // Ali share = 300 + 100 = 400; paid 900 -> net +500
+      // Omar share = 300 + 100 = 400; paid 200 -> net -200
+      // Sami share = 300 + 0   = 300; paid 0   -> net -300
+      expect(report.summaryFor('u1')!.evenShare, 400);
+      expect(report.summaryFor('u2')!.evenShare, 400);
+      expect(report.summaryFor('u3')!.evenShare, 300);
+
+      expect(report.summaryFor('u1')!.netBalance, 500);
+      expect(report.summaryFor('u2')!.netBalance, -200);
+      expect(report.summaryFor('u3')!.netBalance, -300);
+    });
+
+    test('overdrawn pool (negative remainingPoolCash) replenishes pool cleanly',
+        () {
+      final expenses = [
+        Expense(
+          id: 'e1',
+          title: 'Electricity',
+          amount: 600,
+          category: ExpenseCategory.utilities,
+          paymentSource: PaymentSource.pool,
           paidById: ali.uid,
           paidByName: ali.displayName,
           note: '',
@@ -168,11 +217,86 @@ void main() {
         expenses: expenses,
       );
 
-      expect(report.evenShare, 300);
-      expect(report.remainingPoolCash, 0);
-      expect(report.transfers.length, 2);
-      expect(report.transfers.every((t) => t.toId == 'u1' && t.amount == 300),
-          isTrue);
+      expect(report.remainingPoolCash, -600);
+      expect(report.transfers.length, 3);
+      expect(
+        report.transfers.every(
+            (t) => t.toId == SettlementTransfer.poolEntityId && t.amount == 200),
+        isTrue,
+      );
+    });
+  });
+
+  group('HouseChore & ShareFormatter', () {
+    test('HouseChore rotates wraparound across roommates', () {
+      const chore = HouseChore(
+        id: 'c1',
+        title: 'Trash',
+        currentTurnIndex: 2,
+        completedCount: 4,
+      );
+      final next = chore.rotate(memberCount: 3, completedByName: 'Sami');
+      expect(next.currentTurnIndex, 0);
+      expect(next.completedCount, 5);
+      expect(next.lastCompletedBy, 'Sami');
+    });
+
+    test('SettlementShareFormatter outputs clean English and Arabic summaries',
+        () {
+      final group = ApartmentGroup(
+        id: 'g1',
+        name: 'Maadi Apt 4B',
+        currency: 'EGP',
+        inviteCode: 'ABC123',
+        leaderId: ali.uid,
+        memberIds: ['u1', 'u2', 'u3'],
+        members: {'u1': ali, 'u2': omar, 'u3': sami},
+        createdAt: now,
+      );
+      final period = BillingPeriod(
+        id: 'p1',
+        title: 'December 2026',
+        startDate: now,
+        endDate: DateTime(2026, 12, 31),
+        status: PeriodStatus.active,
+        createdAt: now,
+      );
+      final report = SplitEngine.calculate(
+        members: members,
+        deposits: const [],
+        expenses: [
+          Expense(
+            id: 'e1',
+            title: 'Internet',
+            amount: 600,
+            category: ExpenseCategory.internet,
+            paymentSource: PaymentSource.outOfPocket,
+            paidById: ali.uid,
+            paidByName: ali.displayName,
+            note: '',
+            date: now,
+            createdAt: now,
+          ),
+        ],
+      );
+
+      final enText = SettlementShareFormatter.formatReport(
+        group: group,
+        period: period,
+        report: report,
+        isArabic: false,
+      );
+      final arText = SettlementShareFormatter.formatReport(
+        group: group,
+        period: period,
+        report: report,
+        isArabic: true,
+      );
+
+      expect(enText, contains('Maadi Apt 4B'));
+      expect(enText, contains('600 EGP'));
+      expect(arText, contains('ملخص مصاريف'));
+      expect(arText, contains('600 EGP'));
     });
   });
 }

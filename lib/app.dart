@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/l10n/app_strings.dart';
 import 'core/theme/app_theme.dart';
+import 'core/utils/app_error_mapper.dart';
 import 'providers/app_providers.dart';
 import 'providers/settings_provider.dart';
 import 'ui/auth/auth_screen.dart';
 import 'ui/home/home_shell.dart';
 import 'ui/onboarding/group_setup_screen.dart';
+import 'ui/widgets/ux_feedback_widgets.dart';
 
 class SakanSplitApp extends ConsumerWidget {
   const SakanSplitApp({super.key});
@@ -45,13 +47,17 @@ class _RootGate extends ConsumerWidget {
       return const _FirebaseSetupGuideScreen();
     }
 
+    final s = AppStrings.of(context);
     final authAsync = ref.watch(authStateProvider);
     return authAsync.when(
       loading: () => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+        body: SafeArea(child: DashboardSkeleton()),
       ),
       error: (err, _) => Scaffold(
-        body: Center(child: Text('$err')),
+        body: ErrorStateCard(
+          message: AppErrorMapper.toUserMessage(err, isArabic: s.isArabic),
+          onRetry: () => ref.invalidate(authStateProvider),
+        ),
       ),
       data: (user) {
         if (user == null) {
@@ -60,14 +66,12 @@ class _RootGate extends ConsumerWidget {
         final groupsAsync = ref.watch(userGroupsProvider);
         return groupsAsync.when(
           loading: () => const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+            body: SafeArea(child: DashboardSkeleton()),
           ),
           error: (err, _) => Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text('$err', textAlign: TextAlign.center),
-              ),
+            body: ErrorStateCard(
+              message: AppErrorMapper.toUserMessage(err, isArabic: s.isArabic),
+              onRetry: () => ref.invalidate(userGroupsProvider),
             ),
           ),
           data: (groups) {

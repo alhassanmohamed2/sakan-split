@@ -4,8 +4,8 @@ import 'package:intl/intl.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/services/split_engine.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/utils/currency_formatter.dart';
 import '../../models/billing_period.dart';
+import 'ux_feedback_widgets.dart';
 
 class BalanceHeroCard extends StatelessWidget {
   const BalanceHeroCard({
@@ -46,7 +46,7 @@ class BalanceHeroCard extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.25),
+            color: AppColors.primary.withValues(alpha: 0.24),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -56,7 +56,6 @@ class BalanceHeroCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top row: Period title + status badge
           Row(
             children: [
               Expanded(
@@ -87,7 +86,7 @@ class BalanceHeroCard extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
                   periodStatusLabel,
@@ -112,7 +111,6 @@ class BalanceHeroCard extends StatelessWidget {
           ),
           const SizedBox(height: 18),
 
-          // Main figure: Remaining Shared Pool Cash
           Text(
             s.remainingPool,
             style: TextStyle(
@@ -121,8 +119,9 @@ class BalanceHeroCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            CurrencyFormatter.format(report.remainingPoolCash, currency),
+          AnimatedCurrencyText(
+            amount: report.remainingPoolCash,
+            currency: currency,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 32,
@@ -133,7 +132,7 @@ class BalanceHeroCard extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          // 3 Mini KPIs
+          // Nested radius = 24 - 8 = 16dp
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -145,33 +144,32 @@ class BalanceHeroCard extends StatelessWidget {
                 Expanded(
                   child: _MiniMetric(
                     label: s.poolDeposits,
-                    value: CurrencyFormatter.format(
-                        report.totalPoolDeposited, currency),
+                    amount: report.totalPoolDeposited,
+                    currency: currency,
                   ),
                 ),
                 _VerticalDivider(),
                 Expanded(
                   child: _MiniMetric(
                     label: s.totalSpent,
-                    value: CurrencyFormatter.format(
-                        report.totalExpenses, currency),
+                    amount: report.totalExpenses,
+                    currency: currency,
                   ),
                 ),
                 _VerticalDivider(),
                 Expanded(
                   child: _MiniMetric(
                     label: s.evenShare,
-                    value:
-                        CurrencyFormatter.format(report.evenShare, currency),
+                    amount: report.evenShare,
+                    currency: currency,
                   ),
                 ),
               ],
             ),
           ),
 
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
-          // Personal Net Balance Pill
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -210,8 +208,9 @@ class BalanceHeroCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                Text(
-                  CurrencyFormatter.format(myNet.abs(), currency),
+                AnimatedCurrencyText(
+                  amount: myNet.abs(),
+                  currency: currency,
                   style: TextStyle(
                     color: myNet > 0.01
                         ? const Color(0xFF6EE7B7)
@@ -232,10 +231,15 @@ class BalanceHeroCard extends StatelessWidget {
 }
 
 class _MiniMetric extends StatelessWidget {
-  const _MiniMetric({required this.label, required this.value});
+  const _MiniMetric({
+    required this.label,
+    required this.amount,
+    required this.currency,
+  });
 
   final String label;
-  final String value;
+  final double amount;
+  final String currency;
 
   @override
   Widget build(BuildContext context) {
@@ -253,11 +257,10 @@ class _MiniMetric extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Text(
-          value,
+        AnimatedCurrencyText(
+          amount: amount,
+          currency: currency,
           textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             color: Colors.white,
             fontWeight: FontWeight.w700,

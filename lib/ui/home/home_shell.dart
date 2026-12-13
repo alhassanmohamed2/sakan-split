@@ -9,6 +9,7 @@ import '../../providers/app_providers.dart';
 import '../../providers/settings_provider.dart';
 import '../onboarding/group_setup_screen.dart';
 import '../sheets/add_expense_sheet.dart';
+import '../widgets/ux_feedback_widgets.dart';
 import 'dashboard_tab.dart';
 import 'expenses_tab.dart';
 import 'settlements_tab.dart';
@@ -32,6 +33,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   int _tabIndex = 0;
 
   void _copyInviteCode(BuildContext context, AppStrings s) {
+    HapticFeedback.selectionClick();
     Clipboard.setData(ClipboardData(text: widget.group.inviteCode));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -228,7 +230,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         ],
       ),
       body: period == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const DashboardSkeleton()
           : IndexedStack(
               index: _tabIndex,
               children: [

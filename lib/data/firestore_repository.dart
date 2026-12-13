@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../models/apartment_group.dart';
 import '../models/billing_period.dart';
 import '../models/expense.dart';
+import '../models/house_chore.dart';
 import '../models/pool_deposit.dart';
 import '../models/settlement.dart';
 import '../models/shopping_item.dart';
@@ -159,32 +160,98 @@ class FirestoreRepository {
 
     if (query.docs.isEmpty) return null;
 
-    final doc = query.docs.first;
-    final group = ApartmentGroup.fromDoc(doc);
-
-    if (group.memberIds.contains(user.uid)) {
-      return group;
-    }
-
+    final docRef = query.docs.first.reference;
     final displayName = (user.displayName?.trim().isNotEmpty ?? false)
         ? user.displayName!.trim()
         : (user.email?.split('@').first ?? 'Member');
 
-    final member = GroupMember(
-      uid: user.uid,
-      displayName: displayName,
-      email: user.email ?? '',
-      role: 'member',
-      joinedAt: DateTime.now(),
-    );
+    await _db.runTransaction((tx) async {
+      final snap = await tx.get(docRef);
+      if (!snap.exists) return;
+      final current = ApartmentGroup.fromDoc(snap);
+      if (current.memberIds.contains(user.uid)) return;
 
-    await doc.reference.update({
-      'memberIds': FieldValue.arrayUnion([user.uid]),
-      'members.${user.uid}': member.toMap(),
+      final member = GroupMember(
+        uid: user.uid,
+        displayName: displayName,
+        email: user.email ?? '',
+        role: 'member',
+        joinedAt: DateTime.now(),
+      );
+
+      tx.update(docRef, {
+        'memberIds': FieldValue.arrayUnion([user.uid]),
+        'members.${user.uid}': member.toMap(),
+      });
     });
 
-    final updated = await doc.reference.get();
+    final updated = await docRef.get();
     return ApartmentGroup.fromDoc(updated);
+  }
+
+  // --- House Chores / Turn Rotation ---
+
+  Future<void> addChore({
+    required String groupId,
+    required String title,
+  }) async {
+    final docRef = _groups.doc(groupId);
+    final newChore = HouseChore(
+      id: _db.collection('_').doc().id,
+      title: title.trim(),
+      currentTurnIndex: 0,
+      completedCount: 0,
+    );
+
+    await _db.runTransaction((tx) async {
+      final snap = await tx.get(docRef);
+      if (!snap.exists) return;
+      final group = ApartmentGroup.fromDoc(snap);
+      final updated = [...group.chores, newChore];
+      tx.update(docRef, {
+        'chores': updated.map((c) => c.toMap()).toList(),
+      });
+    });
+  }
+
+  Future<void> rotateChoreTurn({
+    required String groupId,
+    required String choreId,
+    required String completedByName,
+  }) async {
+    final docRef = _groups.doc(groupId);
+    await _db.runTransaction((tx) async {
+      final snap = await tx.get(docRef);
+      if (!snap.exists) return;
+      final group = ApartmentGroup.fromDoc(snap);
+      final memberCount = group.memberList.length;
+      final updated = group.chores.map((c) {
+        if (c.id != choreId) return c;
+        return c.rotate(
+          memberCount: memberCount,
+          completedByName: completedByName,
+        );
+      }).toList();
+      tx.update(docRef, {
+        'chores': updated.map((c) => c.toMap()).toList(),
+      });
+    });
+  }
+
+  Future<void> deleteChore({
+    required String groupId,
+    required String choreId,
+  }) async {
+    final docRef = _groups.doc(groupId);
+    await _db.runTransaction((tx) async {
+      final snap = await tx.get(docRef);
+      if (!snap.exists) return;
+      final group = ApartmentGroup.fromDoc(snap);
+      final updated = group.chores.where((c) => c.id != choreId).toList();
+      tx.update(docRef, {
+        'chores': updated.map((c) => c.toMap()).toList(),
+      });
+    });
   }
 
   // --- Leader Period Actions ---
@@ -321,6 +388,14 @@ class FirestoreRepository {
     await _deposits(groupId, periodId).doc(depositId).delete();
   }
 
+  Future<void> restoreDeposit({
+    required String groupId,
+    required String periodId,
+    required PoolDeposit deposit,
+  }) async {
+    await _deposits(groupId, periodId).doc(deposit.id).set(deposit.toMap());
+  }
+
   // --- Expense Actions (Any Member) ---
 
   Future<void> addExpense({
@@ -333,6 +408,7 @@ class FirestoreRepository {
     required GroupMember paidBy,
     required String note,
     required DateTime date,
+    List<String> participantIds = const [],
   }) async {
     final ref = _expenses(groupId, periodId).doc();
     final expense = Expense(
@@ -346,8 +422,30 @@ class FirestoreRepository {
       note: note.trim(),
       date: date,
       createdAt: DateTime.now(),
+      participantIds: participantIds,
     );
     await ref.set(expense.toMap());
+  }
+
+  Future<void> updateExpense({
+    required String groupId,
+    required String periodId,
+    required String expenseId,
+    required String title,
+    required double amount,
+    required ExpenseCategory category,
+    required PaymentSource paymentSource,
+    required String note,
+    List<String> participantIds = const [],
+  }) async {
+    await _expenses(groupId, periodId).doc(expenseId).update({
+      'title': title.trim(),
+      'amount': amount,
+      'category': category.name,
+      'paymentSource': paymentSource.name,
+      'note': note.trim(),
+      'participantIds': participantIds,
+    });
   }
 
   Future<void> deleteExpense({
@@ -356,6 +454,14 @@ class FirestoreRepository {
     required String expenseId,
   }) async {
     await _expenses(groupId, periodId).doc(expenseId).delete();
+  }
+
+  Future<void> restoreExpense({
+    required String groupId,
+    required String periodId,
+    required Expense expense,
+  }) async {
+    await _expenses(groupId, periodId).doc(expense.id).set(expense.toMap());
   }
 
   // --- Settlement Actions ---

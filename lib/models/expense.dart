@@ -53,6 +53,7 @@ class Expense {
     required this.note,
     required this.date,
     required this.createdAt,
+    this.participantIds = const [],
   });
 
   final String id;
@@ -66,7 +67,12 @@ class Expense {
   final DateTime date;
   final DateTime createdAt;
 
+  /// Empty list = shared evenly across ALL apartment members.
+  /// Non-empty list = shared evenly only among these member UIDs.
+  final List<String> participantIds;
+
   bool get isFromPool => paymentSource == PaymentSource.pool;
+  bool get hasCustomParticipants => participantIds.isNotEmpty;
 
   Map<String, dynamic> toMap() => {
         'title': title,
@@ -78,6 +84,7 @@ class Expense {
         'note': note,
         'date': Timestamp.fromDate(date),
         'createdAt': Timestamp.fromDate(createdAt),
+        'participantIds': participantIds,
       };
 
   factory Expense.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -101,6 +108,8 @@ class Expense {
       note: data['note'] as String? ?? '',
       date: _parseDate(data['date']),
       createdAt: _parseDate(data['createdAt']),
+      participantIds:
+          List<String>.from(data['participantIds'] as List? ?? const []),
     );
   }
 }

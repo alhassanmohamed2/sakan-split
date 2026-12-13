@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/services/split_engine.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/settlement_share_formatter.dart';
 import '../../models/apartment_group.dart';
 import '../../models/billing_period.dart';
 import '../../providers/app_providers.dart';
 import '../sheets/manage_period_sheet.dart';
 import '../widgets/member_balance_tile.dart';
+import '../widgets/ux_feedback_widgets.dart';
 
 class SettlementsTab extends ConsumerWidget {
   const SettlementsTab({
@@ -49,12 +53,34 @@ class SettlementsTab extends ConsumerWidget {
     );
 
     if (confirmed == true) {
+      HapticFeedback.mediumImpact();
       await ref.read(firestoreRepositoryProvider).closePeriod(
             groupId: group.id,
             periodId: period.id,
             finalTransfers: report.transfers,
           );
     }
+  }
+
+  void _copySettlementReport(
+    BuildContext context,
+    PeriodSplitReport report,
+  ) {
+    final s = AppStrings.of(context);
+    final text = SettlementShareFormatter.formatReport(
+      group: group,
+      period: period,
+      report: report,
+      isArabic: s.isArabic,
+    );
+    Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.mediumImpact();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(s.summaryCopied),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
@@ -65,13 +91,13 @@ class SettlementsTab extends ConsumerWidget {
     final isLeader = group.isLeader(currentUserId);
 
     if (report == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const DashboardSkeleton();
     }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
       children: [
-        // Summary Banner
+        // Summary Banner + Actions
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -82,22 +108,31 @@ class SettlementsTab extends ConsumerWidget {
                     Expanded(
                       child: _SplitStat(
                         label: s.totalSpent,
-                        value: CurrencyFormatter.format(
-                            report.totalExpenses, group.currency),
+                        amount: report.totalExpenses,
+                        currency: group.currency,
                       ),
                     ),
                     Expanded(
                       child: _SplitStat(
                         label: s.evenShare,
-                        value: CurrencyFormatter.format(
-                            report.evenShare, group.currency),
+                        amount: report.evenShare,
+                        currency: group.currency,
                         highlight: true,
                       ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _copySettlementReport(context, report),
+                    icon: const Icon(Icons.share_rounded, size: 18),
+                    label: Text(s.copySummary),
+                  ),
+                ),
                 if (isLeader) ...[
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 10),
                   if (period.isActive)
                     SizedBox(
                       width: double.infinity,
@@ -219,15 +254,16 @@ class SettlementsTab extends ConsumerWidget {
                       ),
                     ),
                     FilledButton.tonal(
-                      onPressed: () => ref
-                          .read(firestoreRepositoryProvider)
-                          .toggleSettlement(
-                            groupId: group.id,
-                            periodId: period.id,
-                            transfer: t,
-                          ),
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        ref.read(firestoreRepositoryProvider).toggleSettlement(
+                              groupId: group.id,
+                              periodId: period.id,
+                              transfer: t,
+                            );
+                      },
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size(48, 40),
+                        minimumSize: const Size(48, 42),
                         backgroundColor: t.isSettled
                             ? AppColors.positive.withValues(alpha: 0.18)
                             : null,
@@ -273,12 +309,14 @@ class SettlementsTab extends ConsumerWidget {
 class _SplitStat extends StatelessWidget {
   const _SplitStat({
     required this.label,
-    required this.value,
+    required this.amount,
+    required this.currency,
     this.highlight = false,
   });
 
   final String label;
-  final String value;
+  final double amount;
+  final String currency;
   final bool highlight;
 
   @override
@@ -294,8 +332,9 @@ class _SplitStat extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Text(
-          value,
+        AnimatedCurrencyText(
+          amount: amount,
+          currency: currency,
           style: theme.textTheme.titleLarge?.copyWith(
             fontWeight: FontWeight.w800,
             color: highlight ? theme.colorScheme.primary : null,

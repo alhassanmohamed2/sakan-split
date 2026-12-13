@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/utils/app_error_mapper.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/settings_provider.dart';
 
@@ -71,8 +72,12 @@ class _GroupSetupScreenState extends ConsumerState<GroupSetupScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        final s = AppStrings.of(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppErrorMapper.toUserMessage(e, isArabic: s.isArabic)),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -101,8 +106,12 @@ class _GroupSetupScreenState extends ConsumerState<GroupSetupScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        final s = AppStrings.of(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppErrorMapper.toUserMessage(e, isArabic: s.isArabic)),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);

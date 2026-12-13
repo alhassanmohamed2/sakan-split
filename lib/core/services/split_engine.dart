@@ -16,9 +16,13 @@ class MemberSplitSummary {
   final double poolDeposited;
   final double outOfPocketPaid;
   final double poolSpentByMember;
+
+  /// This member's computed share of expenses (equals period average when all
+  /// expenses are split across everyone; adjusts accurately if specific
+  /// expenses only include a subset of roommates).
   final double evenShare;
 
-  double get totalContributed => poolDeposited + outOfPocketPaid;
+  double get totalContributed => _round2(poolDeposited + outOfPocketPaid);
 
   /// Positive = member should receive money back.
   /// Negative = member owes money.
@@ -43,6 +47,8 @@ class PeriodSplitReport {
   final double totalOutOfPocket;
   final double totalExpenses;
   final double remainingPoolCash;
+
+  /// Average share per roommate across the entire period (`totalExpenses / N`).
   final double evenShare;
   final List<MemberSplitSummary> memberSummaries;
   final List<SettlementTransfer> transfers;
@@ -66,9 +72,11 @@ class SplitEngine {
     Map<String, SettlementTransfer> savedSettlements = const {},
     String poolLabel = 'Shared Pool',
   }) {
+    final memberUidSet = {for (final m in members) m.uid};
     final poolDepositsByUser = <String, double>{};
     final outOfPocketByUser = <String, double>{};
     final poolSpentByUser = <String, double>{};
+    final shareByUser = <String, double>{};
     final categoryTotals = <ExpenseCategory, double>{};
 
     double totalPoolDeposited = 0;
@@ -91,12 +99,28 @@ class SplitEngine {
         outOfPocketByUser[e.paidById] =
             (outOfPocketByUser[e.paidById] ?? 0) + e.amount;
       }
+
+      // Determine which roommates share this expense.
+      final validParticipants = e.participantIds
+          .where(memberUidSet.contains)
+          .toList(growable: false);
+      final targets = validParticipants.isNotEmpty
+          ? validParticipants
+          : members.map((m) => m.uid).toList(growable: false);
+
+      if (targets.isNotEmpty) {
+        final perTarget = e.amount / targets.length;
+        for (final uid in targets) {
+          shareByUser[uid] = (shareByUser[uid] ?? 0) + perTarget;
+        }
+      }
     }
 
     final totalExpenses = _round2(totalPoolSpent + totalOutOfPocket);
     final remainingPoolCash = _round2(totalPoolDeposited - totalPoolSpent);
     final memberCount = members.length;
-    final evenShare = memberCount > 0 ? _round2(totalExpenses / memberCount) : 0.0;
+    final avgEvenShare =
+        memberCount > 0 ? _round2(totalExpenses / memberCount) : 0.0;
 
     final summaries = members.map((m) {
       return MemberSplitSummary(
@@ -104,7 +128,7 @@ class SplitEngine {
         poolDeposited: _round2(poolDepositsByUser[m.uid] ?? 0),
         outOfPocketPaid: _round2(outOfPocketByUser[m.uid] ?? 0),
         poolSpentByMember: _round2(poolSpentByUser[m.uid] ?? 0),
-        evenShare: evenShare,
+        evenShare: _round2(shareByUser[m.uid] ?? 0),
       );
     }).toList();
 
@@ -121,7 +145,7 @@ class SplitEngine {
       totalOutOfPocket: _round2(totalOutOfPocket),
       totalExpenses: totalExpenses,
       remainingPoolCash: remainingPoolCash,
-      evenShare: evenShare,
+      evenShare: avgEvenShare,
       memberSummaries: summaries,
       transfers: transfers,
       categoryTotals: categoryTotals,
@@ -134,14 +158,9 @@ class SplitEngine {
     required Map<String, SettlementTransfer> savedSettlements,
     required String poolLabel,
   }) {
-    // Debtors owe money (positive amount to pay out).
-    // Creditors should receive money (positive amount to receive).
     final debtors = <_LedgerParty>[];
     final creditors = <_LedgerParty>[];
 
-    // The shared pool holds remainingPoolCash:
-    // - If > 0, the pool pays out refunds to creditors (acts as a debtor/source).
-    // - If < 0, the pool was overdrawn and must be replenished (acts as a creditor/sink).
     if (remainingPoolCash > 0.01) {
       debtors.add(_LedgerParty(
         id: SettlementTransfer.poolEntityId,
@@ -172,7 +191,6 @@ class SplitEngine {
       }
     }
 
-    // Sort largest first; prioritize pool refunds first so pool cash clears cleanly.
     debtors.sort((a, b) {
       if (a.id == SettlementTransfer.poolEntityId) return -1;
       if (b.id == SettlementTransfer.poolEntityId) return 1;
@@ -187,8 +205,8 @@ class SplitEngine {
     while (i < debtors.length && j < creditors.length) {
       final debtor = debtors[i];
       final creditor = creditors[j];
-      final transferAmount =
-          _round2(debtor.amount < creditor.amount ? debtor.amount : creditor.amount);
+      final transferAmount = _round2(
+          debtor.amount < creditor.amount ? debtor.amount : creditor.amount);
 
       if (transferAmount >= 0.01) {
         final id = '${debtor.id}__${creditor.id}';
