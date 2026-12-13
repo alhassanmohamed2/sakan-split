@@ -1,0 +1,349 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/l10n/app_strings.dart';
+import '../../core/theme/app_theme.dart';
+import '../../models/apartment_group.dart';
+import '../../models/billing_period.dart';
+import '../../models/expense.dart';
+import '../../providers/app_providers.dart';
+
+class AddExpenseSheet extends ConsumerStatefulWidget {
+  const AddExpenseSheet({
+    super.key,
+    required this.group,
+    required this.period,
+    required this.currentMember,
+    this.initialTitle,
+    this.onSaved,
+  });
+
+  final ApartmentGroup group;
+  final BillingPeriod period;
+  final GroupMember currentMember;
+  final String? initialTitle;
+  final VoidCallback? onSaved;
+
+  static Future<bool?> show(
+    BuildContext context, {
+    required ApartmentGroup group,
+    required BillingPeriod period,
+    required GroupMember currentMember,
+    String? initialTitle,
+  }) {
+    return showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => AddExpenseSheet(
+        group: group,
+        period: period,
+        currentMember: currentMember,
+        initialTitle: initialTitle,
+      ),
+    );
+  }
+
+  @override
+  ConsumerState<AddExpenseSheet> createState() => _AddExpenseSheetState();
+}
+
+class _AddExpenseSheetState extends ConsumerState<AddExpenseSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _titleCtrl;
+  final _amountCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+
+  ExpenseCategory _category = ExpenseCategory.groceries;
+  PaymentSource _source = PaymentSource.pool;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.initialTitle ?? '');
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _amountCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    final amount = double.tryParse(_amountCtrl.text.trim().replaceAll(',', '.'));
+    if (amount == null || amount <= 0) return;
+
+    setState(() => _saving = true);
+    try {
+      await ref.read(firestoreRepositoryProvider).addExpense(
+            groupId: widget.group.id,
+            periodId: widget.period.id,
+            title: _titleCtrl.text,
+            amount: amount,
+            category: _category,
+            paymentSource: _source,
+            paidBy: widget.currentMember,
+            note: _noteCtrl.text,
+            date: DateTime.now(),
+          );
+      widget.onSaved?.call();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context);
+    final theme = Theme.of(context);
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                s.addExpense,
+                style: theme.textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 16),
+
+              // Amount input (hero style)
+              TextFormField(
+                controller: _amountCtrl,
+                autofocus: widget.initialTitle == null,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[\d.,]')),
+                ],
+                style: theme.textTheme.headlineMedium
+                    ?.copyWith(fontWeight: FontWeight.w800),
+                decoration: InputDecoration(
+                  labelText: s.amount,
+                  suffixText: widget.group.currency,
+                  suffixStyle: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                validator: (v) {
+                  final parsed =
+                      double.tryParse((v ?? '').trim().replaceAll(',', '.'));
+                  if (parsed == null || parsed <= 0) {
+                    return s.isArabic ? 'أدخل مبلغاً صحيحاً' : 'Enter a valid amount';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+
+              // Title input
+              TextFormField(
+                controller: _titleCtrl,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: s.whatDidYouPayFor,
+                  hintText: s.expenseTitleHint,
+                  prefixIcon: const Icon(Icons.edit_note_rounded),
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) {
+                    return s.isArabic ? 'اكتب سبب المصروف' : 'Enter what you paid for';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+
+              // Payment Source Selector (Pool vs Out of Pocket)
+              Text(
+                s.paidFrom,
+                style: theme.textTheme.labelLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _SourceChoiceCard(
+                      selected: _source == PaymentSource.pool,
+                      title: s.sharedPool,
+                      subtitle: s.paidFromPoolDesc,
+                      icon: Icons.account_balance_wallet_rounded,
+                      accentColor: AppColors.warning,
+                      onTap: () =>
+                          setState(() => _source = PaymentSource.pool),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _SourceChoiceCard(
+                      selected: _source == PaymentSource.outOfPocket,
+                      title: s.outOfPocket,
+                      subtitle: s.paidOutOfPocketDesc,
+                      icon: Icons.person_rounded,
+                      accentColor: AppColors.secondary,
+                      onTap: () =>
+                          setState(() => _source = PaymentSource.outOfPocket),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // Category Chips
+              Text(
+                s.category,
+                style: theme.textTheme.labelLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: ExpenseCategory.values.map((cat) {
+                  final selected = _category == cat;
+                  return ChoiceChip(
+                    selected: selected,
+                    onSelected: (_) => setState(() => _category = cat),
+                    avatar: Icon(
+                      cat.icon,
+                      size: 16,
+                      color: selected ? Colors.white : cat.color,
+                    ),
+                    selectedColor: cat.color,
+                    labelStyle: TextStyle(
+                      color: selected ? Colors.white : null,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    label: Text(s.categoryName(cat)),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 14),
+
+              // Optional Note
+              TextFormField(
+                controller: _noteCtrl,
+                decoration: InputDecoration(
+                  labelText: s.noteOptional,
+                  prefixIcon: const Icon(Icons.notes_rounded),
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              FilledButton.icon(
+                onPressed: _saving ? null : _submit,
+                icon: _saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check_rounded),
+                label: Text(s.saveExpense),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceChoiceCard extends StatelessWidget {
+  const _SourceChoiceCard({
+    required this.selected,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: selected
+              ? accentColor.withValues(alpha: 0.14)
+              : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+          border: Border.all(
+            color: selected ? accentColor : Colors.transparent,
+            width: 1.6,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: selected ? accentColor : theme.colorScheme.onSurfaceVariant),
+            const SizedBox(height: 6),
+            Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: selected ? accentColor : null,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 11,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
