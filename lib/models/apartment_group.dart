@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'app_notification.dart';
 import 'house_chore.dart';
 
 class GroupMember {
@@ -58,6 +59,7 @@ class ApartmentGroup {
     required this.createdAt,
     this.activePeriodId,
     this.chores = const [],
+    this.recentAlerts = const [],
   });
 
   final String id;
@@ -70,6 +72,7 @@ class ApartmentGroup {
   final String? activePeriodId;
   final DateTime createdAt;
   final List<HouseChore> chores;
+  final List<AppNotification> recentAlerts;
 
   bool isLeader(String uid) => leaderId == uid;
 
@@ -93,6 +96,7 @@ class ApartmentGroup {
         'activePeriodId': activePeriodId,
         'createdAt': Timestamp.fromDate(createdAt),
         'chores': chores.map((c) => c.toMap()).toList(),
+        'recentAlerts': recentAlerts.map((a) => a.toMap()).toList(),
       };
 
   factory ApartmentGroup.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -111,6 +115,13 @@ class ApartmentGroup {
         .map(HouseChore.fromMap)
         .toList();
 
+    final rawAlerts = data['recentAlerts'] as List? ?? const [];
+    final parsedAlerts = rawAlerts
+        .whereType<Map<String, dynamic>>()
+        .map(AppNotification.fromMap)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
     return ApartmentGroup(
       id: doc.id,
       name: data['name'] as String? ?? 'My Apartment',
@@ -122,6 +133,7 @@ class ApartmentGroup {
       activePeriodId: data['activePeriodId'] as String?,
       createdAt: _parseDate(data['createdAt']),
       chores: parsedChores,
+      recentAlerts: parsedAlerts,
     );
   }
 }

@@ -215,6 +215,7 @@ class _HouseTurnsSheetState extends ConsumerState<HouseTurnsSheet> {
                                   .rotateChoreTurn(
                                     groupId: widget.groupId,
                                     choreId: chore.id,
+                                    completedById: widget.currentMember.uid,
                                     completedByName:
                                         widget.currentMember.displayName,
                                   );

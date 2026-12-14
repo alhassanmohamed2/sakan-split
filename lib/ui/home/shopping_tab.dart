@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/l10n/app_strings.dart';
@@ -8,6 +9,7 @@ import '../../models/billing_period.dart';
 import '../../models/shopping_item.dart';
 import '../../providers/app_providers.dart';
 import '../sheets/add_expense_sheet.dart';
+import '../widgets/ux_feedback_widgets.dart';
 
 class ShoppingTab extends ConsumerStatefulWidget {
   const ShoppingTab({
@@ -42,6 +44,7 @@ class _ShoppingTabState extends ConsumerState<ShoppingTab> {
     final qty = _qtyCtrl.text.trim();
     _nameCtrl.clear();
     _qtyCtrl.clear();
+    HapticFeedback.lightImpact();
 
     await ref.read(firestoreRepositoryProvider).addShoppingItem(
           groupId: widget.group.id,
@@ -78,141 +81,127 @@ class _ShoppingTabState extends ConsumerState<ShoppingTab> {
     final pending = items.where((i) => !i.isBought).toList();
     final bought = items.where((i) => i.isBought).toList();
 
-    return Column(
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 120),
       children: [
-        // Quick add bar
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _nameCtrl,
-                      textInputAction: TextInputAction.next,
-                      decoration: InputDecoration(
-                        hintText: s.itemNameHint,
-                        isDense: true,
+        // Spacious 2-row Add Grocery Card (zero truncated hints or labels!)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _nameCtrl,
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    labelText: s.itemName,
+                    hintText: s.itemNameHint,
+                    prefixIcon:
+                        const Icon(Icons.add_shopping_cart_rounded, size: 20),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _qtyCtrl,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _addItem(),
+                        decoration: InputDecoration(
+                          labelText: s.quantityOptional,
+                          prefixIcon:
+                              const Icon(Icons.numbers_rounded, size: 18),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 1,
-                    child: TextField(
-                      controller: _qtyCtrl,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _addItem(),
-                      decoration: InputDecoration(
-                        hintText: s.isArabic ? 'الكمية' : 'Qty',
-                        isDense: true,
-                      ),
+                    const SizedBox(width: 10),
+                    FilledButton.icon(
+                      onPressed: _addItem,
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                      label: Text(s.addItem),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _addItem,
-                    icon: const Icon(Icons.add_rounded),
-                    tooltip: s.addItem,
-                  ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
+        const SizedBox(height: 16),
 
-        Expanded(
-          child: items.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.shopping_cart_outlined,
-                            size: 48, color: theme.colorScheme.outline),
-                        const SizedBox(height: 12),
-                        Text(
-                          s.shoppingEmpty,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+        if (items.isEmpty)
+          EmptyStateCard(
+            icon: Icons.shopping_cart_outlined,
+            title: s.shoppingEmpty,
+          )
+        else ...[
+          if (pending.isNotEmpty) ...[
+            Text(
+              '${s.toBuy} (${pending.length})',
+              style: theme.textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            for (final item in pending) ...[
+              _ShoppingRow(
+                item: item,
+                canConvert: widget.period.isActive,
+                onToggle: () {
+                  HapticFeedback.selectionClick();
+                  ref
+                      .read(firestoreRepositoryProvider)
+                      .toggleShoppingItemBought(
+                        groupId: widget.group.id,
+                        item: item,
+                        actorName: widget.currentMember.displayName,
+                      );
+                },
+                onConvert: () => _convertToExpense(item),
+                onDelete: () =>
+                    ref.read(firestoreRepositoryProvider).deleteShoppingItem(
+                          groupId: widget.group.id,
+                          itemId: item.id,
                         ),
-                      ],
-                    ),
-                  ),
-                )
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
-                  children: [
-                    if (pending.isNotEmpty) ...[
-                      Text(
-                        '${s.toBuy} (${pending.length})',
-                        style: theme.textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 8),
-                      for (final item in pending) ...[
-                        _ShoppingRow(
-                          item: item,
-                          canConvert: widget.period.isActive,
-                          onToggle: () => ref
-                              .read(firestoreRepositoryProvider)
-                              .toggleShoppingItemBought(
-                                groupId: widget.group.id,
-                                item: item,
-                                actorName: widget.currentMember.displayName,
-                              ),
-                          onConvert: () => _convertToExpense(item),
-                          onDelete: () => ref
-                              .read(firestoreRepositoryProvider)
-                              .deleteShoppingItem(
-                                groupId: widget.group.id,
-                                itemId: item.id,
-                              ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
+          if (bought.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              '${s.bought} (${bought.length})',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final item in bought) ...[
+              _ShoppingRow(
+                item: item,
+                canConvert: widget.period.isActive,
+                onToggle: () {
+                  HapticFeedback.selectionClick();
+                  ref
+                      .read(firestoreRepositoryProvider)
+                      .toggleShoppingItemBought(
+                        groupId: widget.group.id,
+                        item: item,
+                        actorName: widget.currentMember.displayName,
+                      );
+                },
+                onConvert: () => _convertToExpense(item),
+                onDelete: () =>
+                    ref.read(firestoreRepositoryProvider).deleteShoppingItem(
+                          groupId: widget.group.id,
+                          itemId: item.id,
                         ),
-                        const SizedBox(height: 8),
-                      ],
-                    ],
-                    if (bought.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        '${s.bought} (${bought.length})',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      for (final item in bought) ...[
-                        _ShoppingRow(
-                          item: item,
-                          canConvert: widget.period.isActive,
-                          onToggle: () => ref
-                              .read(firestoreRepositoryProvider)
-                              .toggleShoppingItemBought(
-                                groupId: widget.group.id,
-                                item: item,
-                                actorName: widget.currentMember.displayName,
-                              ),
-                          onConvert: () => _convertToExpense(item),
-                          onDelete: () => ref
-                              .read(firestoreRepositoryProvider)
-                              .deleteShoppingItem(
-                                groupId: widget.group.id,
-                                itemId: item.id,
-                              ),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                    ],
-                  ],
-                ),
-        ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ],
+        ],
       ],
     );
   }
@@ -240,61 +229,113 @@ class _ShoppingRow extends StatelessWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(6, 10, 10, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Checkbox(
-              value: item.isBought,
-              onChanged: (_) => onToggle(),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.quantity.isNotEmpty
-                        ? '${item.name} • ${item.quantity}'
-                        : item.name,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      decoration:
-                          item.isBought ? TextDecoration.lineThrough : null,
-                      color: item.isBought
-                          ? theme.colorScheme.onSurfaceVariant
-                          : null,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Checkbox(
+                  value: item.isBought,
+                  onChanged: (_) => onToggle(),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.name,
+                          softWrap: true,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            decoration: item.isBought
+                                ? TextDecoration.lineThrough
+                                : null,
+                            color: item.isBought
+                                ? theme.colorScheme.onSurfaceVariant
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (item.quantity.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.primary
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  item.quantity,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                ),
+                              ),
+                            Text(
+                              '${s.paidBy}: ${item.addedByName}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  Text(
-                    item.addedByName,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                IconButton(
+                  onPressed: onDelete,
+                  icon: const Icon(Icons.close_rounded, size: 19),
+                  color: theme.colorScheme.onSurfaceVariant,
+                  tooltip: s.delete,
+                ),
+              ],
             ),
-            if (item.convertedToExpense)
-              Chip(
-                label: Text(s.logged,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.positive)),
-                backgroundColor: AppColors.positive.withValues(alpha: 0.12),
-                side: BorderSide.none,
-                visualDensity: VisualDensity.compact,
-              )
-            else if (canConvert)
-              TextButton.icon(
-                onPressed: onConvert,
-                icon: const Icon(Icons.receipt_long_rounded, size: 16),
-                label: Text(s.logAsExpense, style: const TextStyle(fontSize: 12)),
+            if (item.convertedToExpense || canConvert)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 48, top: 4),
+                child: item.convertedToExpense
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppColors.positive.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '✓ ${s.logged}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.positive,
+                          ),
+                        ),
+                      )
+                    : FilledButton.tonalIcon(
+                        onPressed: onConvert,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(48, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        ),
+                        icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                        label: Text(
+                          s.logAsExpense,
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      ),
               ),
-            IconButton(
-              onPressed: onDelete,
-              icon: const Icon(Icons.close_rounded, size: 18),
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
           ],
         ),
       ),

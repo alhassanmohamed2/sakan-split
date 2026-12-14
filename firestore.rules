@@ -20,11 +20,14 @@ service cloud.firestore {
         getAfter(/databases/$(database)/documents/groups/$(groupId)).data.leaderId == request.auth.uid;
     }
 
+    // Strictly private Personal Wallet space — only the owner can ever read/write
+    match /users/{userId}/{document=**} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
     match /groups/{groupId} {
-      // Allow authenticated users to query by inviteCode to join a group
       allow read: if isSignedIn();
       allow create: if isSignedIn() && request.resource.data.leaderId == request.auth.uid;
-      // Leader can update group; new members can add themselves via invite code
       allow update: if isSignedIn() && (
         resource.data.leaderId == request.auth.uid ||
         request.auth.uid in request.resource.data.memberIds
@@ -33,7 +36,6 @@ service cloud.firestore {
 
       match /periods/{periodId} {
         allow read: if isGroupMember(groupId);
-        // Uses getAfter so creating a group + its initial period in one batch succeeds
         allow create: if isGroupLeaderAfter(groupId);
         allow update, delete: if isGroupLeader(groupId);
 

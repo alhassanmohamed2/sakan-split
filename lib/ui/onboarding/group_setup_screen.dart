@@ -7,6 +7,8 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/utils/app_error_mapper.dart';
 import '../../providers/app_providers.dart';
 import '../../providers/settings_provider.dart';
+import '../wallet/add_personal_expense_sheet.dart';
+import '../wallet/personal_wallet_view.dart';
 
 class GroupSetupScreen extends ConsumerStatefulWidget {
   const GroupSetupScreen({
@@ -251,6 +253,36 @@ class _GroupSetupScreenState extends ConsumerState<GroupSetupScreen> {
                 label: Text(s.joinApartment),
               ),
             ],
+            const SizedBox(height: 24),
+            const Divider(),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (ctx) => Scaffold(
+                      appBar: AppBar(title: Text(s.myPrivateWallet)),
+                      body: PersonalWalletView(
+                        currentUserId: widget.user.uid,
+                        currency: _currency,
+                      ),
+                      floatingActionButton: FloatingActionButton.extended(
+                        backgroundColor: const Color(0xFF4F46E5),
+                        foregroundColor: Colors.white,
+                        onPressed: () => AddPersonalExpenseSheet.show(
+                          ctx,
+                          currency: _currency,
+                        ),
+                        icon: const Icon(Icons.add_rounded),
+                        label: Text(s.addPersonalExpense),
+                      ),
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.lock_rounded, color: Color(0xFF4F46E5)),
+              label: Text(s.myPrivateWallet),
+            ),
           ],
         ),
       ),

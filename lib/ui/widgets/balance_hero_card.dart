@@ -57,6 +57,7 @@ class BalanceHeroCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Column(
@@ -64,6 +65,7 @@ class BalanceHeroCard extends StatelessWidget {
                   children: [
                     Text(
                       period.title,
+                      softWrap: true,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 16,
@@ -81,6 +83,7 @@ class BalanceHeroCard extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -119,22 +122,26 @@ class BalanceHeroCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          AnimatedCurrencyText(
-            amount: report.remainingPoolCash,
-            currency: currency,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 32,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: AnimatedCurrencyText(
+              amount: report.remainingPoolCash,
+              currency: currency,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 32,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+              ),
             ),
           ),
 
           const SizedBox(height: 16),
 
-          // Nested radius = 24 - 8 = 16dp
+          // 3 KPIs with wrapping labels and FittedBox values (zero truncation!)
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(16),
@@ -178,36 +185,34 @@ class BalanceHeroCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      myNet > 0.01
-                          ? Icons.arrow_downward_rounded
-                          : (myNet < -0.01
-                              ? Icons.arrow_upward_rounded
-                              : Icons.check_circle_rounded),
-                      color: myNet > 0.01
-                          ? const Color(0xFF6EE7B7)
-                          : (myNet < -0.01
-                              ? const Color(0xFFFDA4AF)
-                              : Colors.white),
-                      size: 18,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      myNet > 0.01
-                          ? s.youAreOwed
-                          : (myNet < -0.01 ? s.youOwe : s.allSettled),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
+                Icon(
+                  myNet > 0.01
+                      ? Icons.arrow_downward_rounded
+                      : (myNet < -0.01
+                          ? Icons.arrow_upward_rounded
+                          : Icons.check_circle_rounded),
+                  color: myNet > 0.01
+                      ? const Color(0xFF6EE7B7)
+                      : (myNet < -0.01
+                          ? const Color(0xFFFDA4AF)
+                          : Colors.white),
+                  size: 18,
                 ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    myNet > 0.01
+                        ? s.youAreOwed
+                        : (myNet < -0.01 ? s.youOwe : s.allSettled),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 AnimatedCurrencyText(
                   amount: myNet.abs(),
                   currency: currency,
@@ -249,22 +254,25 @@ class _MiniMetric extends StatelessWidget {
         Text(
           label,
           textAlign: TextAlign.center,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          maxLines: 2,
           style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.75),
+            color: Colors.white.withValues(alpha: 0.8),
             fontSize: 11,
+            height: 1.2,
           ),
         ),
-        const SizedBox(height: 4),
-        AnimatedCurrencyText(
-          amount: amount,
-          currency: currency,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w700,
-            fontSize: 13,
+        const SizedBox(height: 5),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: AnimatedCurrencyText(
+            amount: amount,
+            currency: currency,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 13.5,
+            ),
           ),
         ),
       ],
@@ -276,7 +284,7 @@ class _VerticalDivider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 28,
+      height: 32,
       width: 1,
       margin: const EdgeInsets.symmetric(horizontal: 6),
       color: Colors.white.withValues(alpha: 0.18),

@@ -4,10 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'core/services/background_notification_worker.dart';
+import 'core/services/notification_service.dart';
 import 'providers/app_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await LocalNotificationService.instance.initialize();
 
   bool firebaseReady = false;
   try {
@@ -17,8 +21,8 @@ Future<void> main() async {
       cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
     );
     firebaseReady = true;
+    await BackgroundNotificationManager.initialize();
   } catch (_) {
-    // Runs gracefully with setup guide until android/app/google-services.json is added.
     firebaseReady = false;
   }
 

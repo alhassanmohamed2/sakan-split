@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../../models/expense.dart';
+import '../../models/personal_expense.dart';
 
 class AppStrings {
   const AppStrings(this.isArabic);
@@ -15,6 +17,89 @@ class AppStrings {
   String get tagline => isArabic
       ? 'مصاريف الشقة المشتركة... بوضوح وعدل'
       : 'Shared apartment expenses, split fairly';
+
+  // Dual-Mode Portal (App inside the App)
+  String get modeApartment => isArabic ? 'الشقة' : 'Apartment';
+  String get modeMyWallet => isArabic ? 'محفظتي' : 'My Wallet';
+
+  // Notifications & Nudges
+  String get notifications => isArabic ? 'الإشعارات' : 'Notifications';
+  String get enableNotifications =>
+      isArabic ? 'تفعيل الإشعارات الفورية' : 'Push & Budget Alerts';
+  String get markAllRead => isArabic ? 'تحديد الكل كمقروء' : 'Mark all read';
+  String get filterAllAlerts => isArabic ? 'كل النشاط' : 'All Activity';
+  String get filterForMe => isArabic ? 'موجهة لي' : 'For Me';
+  String get forYouBadge => isArabic ? 'لك' : 'For You';
+  String get noNotificationsYet => isArabic
+      ? 'لا توجد إشعارات بعد — سيظهر هنا أي نشاط جديد في الشقة'
+      : 'No notifications yet — apartment updates & reminders appear here';
+  String get sendNudge => isArabic ? 'تذكير لطيف' : 'Gentle Nudge';
+  String get nudgeSent => isArabic
+      ? 'تم إرسال تذكير لطيف للعضو 👋'
+      : 'Sent a friendly settlement reminder 👋';
+
+  // Personal Wallet Mini-App ("My Wallet")
+  String get myPrivateWallet =>
+      isArabic ? 'محفظتي الشخصية' : 'My Private Wallet';
+  String get privateBadge => isArabic
+      ? 'خاص بك فقط — لا يراه أعضاء الشقة'
+      : '100% Private — Hidden from roommates';
+  String get monthlyBudget =>
+      isArabic ? 'الميزانية الشهرية' : 'Monthly Budget';
+  String get setBudget => isArabic ? 'تحديد الميزانية' : 'Set Budget';
+  String get editBudget => isArabic ? 'تعديل الميزانية' : 'Edit Budget';
+  String get budgetHint =>
+      isArabic ? 'اتركه 0 لإلغاء سقف الميزانية' : 'Set 0 to disable budget cap';
+  String get totalMonthlyOutflow =>
+      isArabic ? 'إجمالي مصاريفك هذا الشهر' : 'Your Total Spend This Month';
+  String get privateSpentOnly =>
+      isArabic ? 'مصاريف شخصية' : 'Private Spend';
+  String get myApartmentShare =>
+      isArabic ? 'نصيبي في الشقة' : 'My Apt Share';
+  String get includeApartmentShareLabel => isArabic
+      ? 'دمج نصيبي في مصاريف الشقة مع ميزانيتي'
+      : 'Include my apartment share in monthly total';
+  String get budgetRemaining =>
+      isArabic ? 'المتبقي من الميزانية' : 'Budget Left';
+  String get overBudgetBy =>
+      isArabic ? 'تجاوزت الميزانية بـ' : 'Over Budget by';
+  String get dailySafeSpend =>
+      isArabic ? 'المسموح يومياً' : 'Safe / Day';
+  String get addPersonalExpense =>
+      isArabic ? 'مصروف شخصي' : 'Personal Expense';
+  String get editPersonalExpense =>
+      isArabic ? 'تعديل مصروف شخصي' : 'Edit Personal Expense';
+  String get noPersonalExpensesYet => isArabic
+      ? 'لا توجد مصاريف شخصية في هذا الشهر'
+      : 'No personal expenses logged this month';
+  String get noPersonalExpensesSubtitle => isArabic
+      ? 'تابع قهوتك، مواصلاتك، واشتراكاتك الخاصة بعيداً عن حسابات الشقة.'
+      : 'Track your coffee, Uber, meals, and subscriptions completely privately.';
+  String get searchPersonalHint =>
+      isArabic ? 'ابحث في مصاريفك الشخصية...' : 'Search personal expenses...';
+
+  // Personal Quick Presets
+  String get pPresetCoffee => isArabic ? 'قهوة / كافيه' : 'Coffee';
+  String get pPresetTransport => isArabic ? 'مواصلات / أوبر' : 'Uber / Metro';
+  String get pPresetMeal => isArabic ? 'وجبة خارجية' : 'Lunch / Dinner';
+  String get pPresetMobile => isArabic ? 'باقة موبايل' : 'Mobile Plan';
+  String get pPresetGym => isArabic ? 'جيم / رياضة' : 'Gym';
+
+  String personalCategoryName(PersonalCategory cat) => switch (cat) {
+        PersonalCategory.foodAndCoffee =>
+          isArabic ? 'أكل وكافيهات' : 'Food & Coffee',
+        PersonalCategory.transport => isArabic ? 'مواصلات' : 'Transport',
+        PersonalCategory.shopping => isArabic ? 'تسوق وملابس' : 'Shopping',
+        PersonalCategory.subscriptions =>
+          isArabic ? 'اشتراكات وباقات' : 'Subscriptions',
+        PersonalCategory.healthAndGym =>
+          isArabic ? 'صحة وجيم' : 'Health & Gym',
+        PersonalCategory.education =>
+          isArabic ? 'دراسة وكورسات' : 'Study & Books',
+        PersonalCategory.entertainment =>
+          isArabic ? 'ترفيه وخروجات' : 'Outings & Fun',
+        PersonalCategory.other => isArabic ? 'أخرى' : 'Other',
+      };
 
   // Auth
   String get signIn => isArabic ? 'تسجيل الدخول' : 'Sign In';
@@ -139,7 +224,8 @@ class AppStrings {
       ? 'من فلوسك الخاصة (تُخصم من نصيبك)'
       : 'Your own money (credited to you)';
   String get splitAmong => isArabic ? 'تقسيم على' : 'Split Among';
-  String get splitEveryone => isArabic ? 'كل الأعضاء بالتساوي' : 'Everyone Evenly';
+  String get splitEveryone =>
+      isArabic ? 'كل الأعضاء بالتساوي' : 'Everyone Evenly';
   String get noteOptional => isArabic ? 'ملاحظة (اختياري)' : 'Note (optional)';
   String get saveExpense => isArabic ? 'حفظ المصروف' : 'Save Expense';
   String get updateExpenseBtn => isArabic ? 'حفظ التعديلات' : 'Update Expense';

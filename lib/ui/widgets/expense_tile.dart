@@ -41,6 +41,7 @@ class ExpenseTile extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 width: 46,
@@ -62,13 +63,14 @@ class ExpenseTile extends StatelessWidget {
                   children: [
                     Text(
                       expense.title,
-                      maxLines: 1,
+                      softWrap: true,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,
@@ -122,21 +124,21 @@ class ExpenseTile extends StatelessWidget {
                       ],
                     ),
                     if (expense.note.isNotEmpty) ...[
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Text(
                         expense.note,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant
-                              .withValues(alpha: 0.8),
+                              .withValues(alpha: 0.85),
                         ),
                       ),
                     ],
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -146,16 +148,30 @@ class ExpenseTile extends StatelessWidget {
                       fontWeight: FontWeight.w800,
                     ),
                   ),
-                  if (canDelete && onDelete != null)
-                    IconButton(
-                      onPressed: onDelete,
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      color: theme.colorScheme.onSurfaceVariant,
-                      constraints:
-                          const BoxConstraints(minWidth: 40, minHeight: 36),
-                      padding: EdgeInsets.zero,
-                      tooltip: s.delete,
-                    ),
+                  const SizedBox(height: 2),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 15,
+                        color: theme.colorScheme.primary.withValues(alpha: 0.7),
+                      ),
+                      if (canDelete && onDelete != null) ...[
+                        const SizedBox(width: 4),
+                        IconButton(
+                          onPressed: onDelete,
+                          icon: const Icon(Icons.delete_outline_rounded,
+                              size: 18),
+                          color: theme.colorScheme.onSurfaceVariant,
+                          constraints:
+                              const BoxConstraints(minWidth: 36, minHeight: 34),
+                          padding: EdgeInsets.zero,
+                          tooltip: s.delete,
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ],

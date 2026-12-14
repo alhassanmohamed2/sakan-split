@@ -3,7 +3,9 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../core/utils/currency_formatter.dart';
 import '../models/apartment_group.dart';
+import '../models/app_notification.dart';
 import '../models/billing_period.dart';
 import '../models/expense.dart';
 import '../models/house_chore.dart';
@@ -13,6 +15,8 @@ import '../models/shopping_item.dart';
 
 class FirestoreRepository {
   FirestoreRepository(this._db);
+
+  static const int _maxStoredAlerts = 30;
 
   final FirebaseFirestore _db;
 
@@ -92,6 +96,49 @@ class FirestoreRepository {
         .map((snap) => snap.docs.map(ShoppingItem.fromDoc).toList());
   }
 
+  // --- Notification Broadcast Helper ---
+
+  Future<void> _appendAlert(String groupId, AppNotification alert) async {
+    try {
+      final docRef = _groups.doc(groupId);
+      await _db.runTransaction((tx) async {
+        final snap = await tx.get(docRef);
+        if (!snap.exists) return;
+        final group = ApartmentGroup.fromDoc(snap);
+        final next = [alert, ...group.recentAlerts]
+            .take(_maxStoredAlerts)
+            .map((a) => a.toMap())
+            .toList();
+        tx.update(docRef, {'recentAlerts': next});
+      });
+    } catch (_) {
+      // Non-fatal: primary ledger mutation already succeeded.
+    }
+  }
+
+  Future<void> sendGentleNudge({
+    required String groupId,
+    required String currency,
+    required String senderId,
+    required String senderName,
+    required SettlementTransfer transfer,
+  }) async {
+    final amt = CurrencyFormatter.format(transfer.amount, currency);
+    final alert = AppNotification(
+      id: _db.collection('_').doc().id,
+      type: NotificationType.gentleNudge,
+      titleEn: '👋 Friendly Reminder',
+      titleAr: '👋 تذكير لطيف بالتصفية',
+      bodyEn: '$senderName sent a gentle reminder: ${transfer.fromName} → ${transfer.toName} ($amt)',
+      bodyAr: '$senderName يذكّرك بلطف بتصفية $amt (${transfer.fromName} ← ${transfer.toName})',
+      actorId: senderId,
+      actorName: senderName,
+      targetUserId: transfer.isFromPool ? null : transfer.fromId,
+      createdAt: DateTime.now(),
+    );
+    await _appendAlert(groupId, alert);
+  }
+
   // --- Group Actions ---
 
   Future<ApartmentGroup> createGroup({
@@ -165,12 +212,14 @@ class FirestoreRepository {
         ? user.displayName!.trim()
         : (user.email?.split('@').first ?? 'Member');
 
+    bool newlyJoined = false;
     await _db.runTransaction((tx) async {
       final snap = await tx.get(docRef);
       if (!snap.exists) return;
       final current = ApartmentGroup.fromDoc(snap);
       if (current.memberIds.contains(user.uid)) return;
 
+      newlyJoined = true;
       final member = GroupMember(
         uid: user.uid,
         displayName: displayName,
@@ -186,7 +235,26 @@ class FirestoreRepository {
     });
 
     final updated = await docRef.get();
-    return ApartmentGroup.fromDoc(updated);
+    final group = ApartmentGroup.fromDoc(updated);
+
+    if (newlyJoined) {
+      await _appendAlert(
+        group.id,
+        AppNotification(
+          id: _db.collection('_').doc().id,
+          type: NotificationType.depositAdded,
+          titleEn: '🏠 New Roommate Joined',
+          titleAr: '🏠 انضم عضو جديد للشقة',
+          bodyEn: '$displayName joined ${group.name}!',
+          bodyAr: 'انضم $displayName إلى ${group.name}!',
+          actorId: user.uid,
+          actorName: displayName,
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+
+    return group;
   }
 
   // --- House Chores / Turn Rotation ---
@@ -217,23 +285,55 @@ class FirestoreRepository {
   Future<void> rotateChoreTurn({
     required String groupId,
     required String choreId,
+    required String completedById,
     required String completedByName,
   }) async {
     final docRef = _groups.doc(groupId);
+    String? choreTitle;
+    GroupMember? nextAssignee;
+
     await _db.runTransaction((tx) async {
       final snap = await tx.get(docRef);
       if (!snap.exists) return;
       final group = ApartmentGroup.fromDoc(snap);
-      final memberCount = group.memberList.length;
+      final members = group.memberList;
+      final memberCount = members.length;
       final updated = group.chores.map((c) {
         if (c.id != choreId) return c;
-        return c.rotate(
+        choreTitle = c.title;
+        final rotated = c.rotate(
           memberCount: memberCount,
           completedByName: completedByName,
         );
+        if (members.isNotEmpty) {
+          nextAssignee = members[rotated.currentTurnIndex % members.length];
+        }
+        return rotated;
       }).toList();
+
+      final nextAlerts = (choreTitle != null && nextAssignee != null)
+          ? [
+              AppNotification(
+                id: _db.collection('_').doc().id,
+                type: NotificationType.choreRotated,
+                titleEn: '🔄 Turn Completed: $choreTitle',
+                titleAr: '🔄 تم إنجاز: $choreTitle',
+                bodyEn:
+                    '$completedByName finished $choreTitle. Next turn: ${nextAssignee!.displayName}',
+                bodyAr:
+                    'أنجز $completedByName ($choreTitle). الدور القادم على: ${nextAssignee!.displayName}',
+                actorId: completedById,
+                actorName: completedByName,
+                targetUserId: nextAssignee!.uid,
+                createdAt: DateTime.now(),
+              ),
+              ...group.recentAlerts,
+            ].take(_maxStoredAlerts).map((a) => a.toMap()).toList()
+          : null;
+
       tx.update(docRef, {
         'chores': updated.map((c) => c.toMap()).toList(),
+        'recentAlerts': ?nextAlerts,
       });
     });
   }
@@ -313,6 +413,9 @@ class FirestoreRepository {
   Future<void> closePeriod({
     required String groupId,
     required String periodId,
+    required String periodTitle,
+    required String actorId,
+    required String actorName,
     required List<SettlementTransfer> finalTransfers,
   }) async {
     final now = DateTime.now();
@@ -329,6 +432,21 @@ class FirestoreRepository {
       );
     }
     await batch.commit();
+
+    await _appendAlert(
+      groupId,
+      AppNotification(
+        id: _db.collection('_').doc().id,
+        type: NotificationType.periodClosed,
+        titleEn: '🔒 Period Closed: $periodTitle',
+        titleAr: '🔒 تم إغلاق فترة: $periodTitle',
+        bodyEn: '$actorName closed the period. Check your final split settlement!',
+        bodyAr: 'قام $actorName بإغلاق الفترة. راجع التصفية النهائية لحسابك!',
+        actorId: actorId,
+        actorName: actorName,
+        createdAt: now,
+      ),
+    );
   }
 
   // --- Pool Deposit Actions (Leader) ---
@@ -336,12 +454,15 @@ class FirestoreRepository {
   Future<void> addPoolDeposit({
     required String groupId,
     required String periodId,
+    required String currency,
     required double amount,
     required GroupMember contributor,
     required String addedById,
+    required String addedByName,
     required String note,
   }) async {
     final ref = _deposits(groupId, periodId).doc();
+    final now = DateTime.now();
     final deposit = PoolDeposit(
       id: ref.id,
       amount: amount,
@@ -349,17 +470,35 @@ class FirestoreRepository {
       contributorName: contributor.displayName,
       note: note.trim(),
       addedById: addedById,
-      createdAt: DateTime.now(),
+      createdAt: now,
     );
     await ref.set(deposit.toMap());
+
+    final amt = CurrencyFormatter.format(amount, currency);
+    await _appendAlert(
+      groupId,
+      AppNotification(
+        id: _db.collection('_').doc().id,
+        type: NotificationType.depositAdded,
+        titleEn: '💰 Pool Deposit Added',
+        titleAr: '💰 إيداع جديد في الصندوق',
+        bodyEn: '${contributor.displayName} added $amt to the Shared Pool',
+        bodyAr: 'تمت إضافة $amt في صندوق الشقة باسم ${contributor.displayName}',
+        actorId: addedById,
+        actorName: addedByName,
+        createdAt: now,
+      ),
+    );
   }
 
   Future<void> addEqualPoolDepositForAll({
     required String groupId,
     required String periodId,
+    required String currency,
     required double amountPerMember,
     required List<GroupMember> members,
     required String addedById,
+    required String addedByName,
     required String note,
   }) async {
     final now = DateTime.now();
@@ -378,6 +517,24 @@ class FirestoreRepository {
       batch.set(ref, deposit.toMap());
     }
     await batch.commit();
+
+    final perAmt = CurrencyFormatter.format(amountPerMember, currency);
+    final totalAmt =
+        CurrencyFormatter.format(amountPerMember * members.length, currency);
+    await _appendAlert(
+      groupId,
+      AppNotification(
+        id: _db.collection('_').doc().id,
+        type: NotificationType.depositAdded,
+        titleEn: '💰 Equal Pool Top-Up ($totalAmt)',
+        titleAr: '💰 إيداع متساوٍ في الصندوق ($totalAmt)',
+        bodyEn: '$addedByName recorded $perAmt per roommate into the Shared Pool',
+        bodyAr: 'سجّل $addedByName مبلغ $perAmt لكل عضو في صندوق الشقة',
+        actorId: addedById,
+        actorName: addedByName,
+        createdAt: now,
+      ),
+    );
   }
 
   Future<void> deleteDeposit({
@@ -401,6 +558,7 @@ class FirestoreRepository {
   Future<void> addExpense({
     required String groupId,
     required String periodId,
+    required String currency,
     required String title,
     required double amount,
     required ExpenseCategory category,
@@ -411,9 +569,11 @@ class FirestoreRepository {
     List<String> participantIds = const [],
   }) async {
     final ref = _expenses(groupId, periodId).doc();
+    final now = DateTime.now();
+    final cleanTitle = title.trim();
     final expense = Expense(
       id: ref.id,
-      title: title.trim(),
+      title: cleanTitle,
       amount: amount,
       category: category,
       paymentSource: paymentSource,
@@ -421,10 +581,30 @@ class FirestoreRepository {
       paidByName: paidBy.displayName,
       note: note.trim(),
       date: date,
-      createdAt: DateTime.now(),
+      createdAt: now,
       participantIds: participantIds,
     );
     await ref.set(expense.toMap());
+
+    final amt = CurrencyFormatter.format(amount, currency);
+    final srcEn =
+        paymentSource == PaymentSource.pool ? 'Shared Pool' : 'Out of Pocket';
+    final srcAr =
+        paymentSource == PaymentSource.pool ? 'من الصندوق' : 'من جيبه';
+    await _appendAlert(
+      groupId,
+      AppNotification(
+        id: _db.collection('_').doc().id,
+        type: NotificationType.expenseAdded,
+        titleEn: '🧾 $cleanTitle ($amt)',
+        titleAr: '🧾 $cleanTitle ($amt)',
+        bodyEn: '${paidBy.displayName} logged $amt ($srcEn)',
+        bodyAr: 'سجّل ${paidBy.displayName} مصروف $amt ($srcAr)',
+        actorId: paidBy.uid,
+        actorName: paidBy.displayName,
+        createdAt: now,
+      ),
+    );
   }
 
   Future<void> updateExpense({
@@ -469,16 +649,38 @@ class FirestoreRepository {
   Future<void> toggleSettlement({
     required String groupId,
     required String periodId,
+    required String currency,
+    required String actorId,
+    required String actorName,
     required SettlementTransfer transfer,
   }) async {
     final nextSettled = !transfer.isSettled;
+    final now = DateTime.now();
     final updated = transfer.copyWith(
       isSettled: nextSettled,
-      settledAt: nextSettled ? DateTime.now() : null,
+      settledAt: nextSettled ? now : null,
     );
     await _settlements(groupId, periodId)
         .doc(transfer.id)
         .set(updated.toMap(), SetOptions(merge: true));
+
+    if (nextSettled) {
+      final amt = CurrencyFormatter.format(transfer.amount, currency);
+      await _appendAlert(
+        groupId,
+        AppNotification(
+          id: _db.collection('_').doc().id,
+          type: NotificationType.settlementPaid,
+          titleEn: '✅ Settlement Paid ($amt)',
+          titleAr: '✅ تمت تصفية ($amt)',
+          bodyEn: '${transfer.fromName} → ${transfer.toName} marked settled by $actorName',
+          bodyAr: 'تم تأكيد دفع $amt (${transfer.fromName} ← ${transfer.toName})',
+          actorId: actorId,
+          actorName: actorName,
+          createdAt: now,
+        ),
+      );
+    }
   }
 
   // --- Shopping List Actions ---

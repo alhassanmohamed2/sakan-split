@@ -51,14 +51,19 @@ class _AddDepositSheetState extends ConsumerState<AddDepositSheet> {
   final _amountCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
 
-  bool _allMembersEqually = true;
+  // Default = FALSE (Single member puts the exact typed amount into the box!).
+  bool _splitTotalEqually = false;
   late GroupMember _selectedMember;
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
-    _selectedMember = widget.group.memberList.first;
+    final members = widget.group.memberList;
+    _selectedMember = members.firstWhere(
+      (m) => m.uid == widget.leaderId,
+      orElse: () => members.first,
+    );
   }
 
   @override
@@ -70,29 +75,43 @@ class _AddDepositSheetState extends ConsumerState<AddDepositSheet> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    final amount =
+    final totalEntered =
         double.tryParse(_amountCtrl.text.trim().replaceAll(',', '.'));
-    if (amount == null || amount <= 0) return;
+    if (totalEntered == null || totalEntered <= 0 || totalEntered > 1000000000) {
+      return;
+    }
 
     setState(() => _saving = true);
     try {
       final repo = ref.read(firestoreRepositoryProvider);
-      if (_allMembersEqually) {
+      final leaderName =
+          widget.group.members[widget.leaderId]?.displayName ?? 'Leader';
+      final members = widget.group.memberList;
+
+      if (_splitTotalEqually && members.isNotEmpty) {
+        // Splits the EXACT typed total evenly across members (never multiplies by N!).
+        final perMember =
+            ((totalEntered / members.length) * 100).roundToDouble() / 100;
         await repo.addEqualPoolDepositForAll(
           groupId: widget.group.id,
           periodId: widget.period.id,
-          amountPerMember: amount,
-          members: widget.group.memberList,
+          currency: widget.group.currency,
+          amountPerMember: perMember,
+          members: members,
           addedById: widget.leaderId,
+          addedByName: leaderName,
           note: _noteCtrl.text,
         );
       } else {
+        // Exact typed amount is added for the selected member.
         await repo.addPoolDeposit(
           groupId: widget.group.id,
           periodId: widget.period.id,
-          amount: amount,
+          currency: widget.group.currency,
+          amount: totalEntered,
           contributor: _selectedMember,
           addedById: widget.leaderId,
+          addedByName: leaderName,
           note: _noteCtrl.text,
         );
       }
@@ -120,8 +139,8 @@ class _AddDepositSheetState extends ConsumerState<AddDepositSheet> {
     final members = widget.group.memberList;
     final typedAmount =
         double.tryParse(_amountCtrl.text.trim().replaceAll(',', '.')) ?? 0.0;
-    final totalPreview =
-        _allMembersEqually ? typedAmount * members.length : typedAmount;
+    final perMemberPreview =
+        members.isNotEmpty ? typedAmount / members.length : typedAmount;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
@@ -148,33 +167,45 @@ class _AddDepositSheetState extends ConsumerState<AddDepositSheet> {
                 style: theme.textTheme.titleLarge
                     ?.copyWith(fontWeight: FontWeight.w800),
               ),
+              const SizedBox(height: 6),
+              Text(
+                s.isArabic
+                    ? 'المبلغ الذي تكتبه هو المبلغ الفعلي المضاف لصندوق الشقة. ومجموع إيداعات كل عضو يساوي إجمالي الصندوق.'
+                    : 'The exact amount you enter is added to the Apartment Box. All deposits sum up to the total box balance.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
               const SizedBox(height: 16),
 
-              // Mode SegmentedButton
               SegmentedButton<bool>(
                 segments: [
-                  ButtonSegment(
-                    value: true,
-                    icon: const Icon(Icons.groups_rounded),
-                    label: Text(s.depositModeAll),
-                  ),
                   ButtonSegment(
                     value: false,
                     icon: const Icon(Icons.person_rounded),
                     label: Text(s.depositModeSingle),
                   ),
+                  ButtonSegment(
+                    value: true,
+                    icon: const Icon(Icons.groups_rounded),
+                    label: Text(
+                      s.isArabic ? 'تقسيم المبلغ بالتساوي' : 'Split Total Equally',
+                    ),
+                  ),
                 ],
-                selected: {_allMembersEqually},
+                selected: {_splitTotalEqually},
                 onSelectionChanged: (val) =>
-                    setState(() => _allMembersEqually = val.first),
+                    setState(() => _splitTotalEqually = val.first),
               ),
               const SizedBox(height: 16),
 
-              if (!_allMembersEqually) ...[
+              if (!_splitTotalEqually) ...[
                 DropdownButtonFormField<String>(
                   initialValue: _selectedMember.uid,
                   decoration: InputDecoration(
-                    labelText: s.selectMember,
+                    labelText: s.isArabic
+                        ? 'من وضع هذا المبلغ في الصندوق؟'
+                        : 'Who added this money to the box?',
                     prefixIcon: const Icon(Icons.person_outline_rounded),
                   ),
                   items: members
@@ -204,7 +235,9 @@ class _AddDepositSheetState extends ConsumerState<AddDepositSheet> {
                 style: theme.textTheme.headlineMedium
                     ?.copyWith(fontWeight: FontWeight.w800),
                 decoration: InputDecoration(
-                  labelText: _allMembersEqually ? s.amountPerMember : s.amount,
+                  labelText: s.isArabic
+                      ? 'المبلغ المضاف للصندوق'
+                      : 'Total Amount Added to Box',
                   suffixText: widget.group.currency,
                   suffixStyle: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
@@ -214,14 +247,16 @@ class _AddDepositSheetState extends ConsumerState<AddDepositSheet> {
                 validator: (v) {
                   final parsed =
                       double.tryParse((v ?? '').trim().replaceAll(',', '.'));
-                  if (parsed == null || parsed <= 0) {
-                    return s.isArabic ? 'أدخل مبلغاً صحيحاً' : 'Enter a valid amount';
+                  if (parsed == null || parsed <= 0 || parsed > 1000000000) {
+                    return s.isArabic
+                        ? 'أدخل مبلغاً صحيحاً'
+                        : 'Enter a valid amount';
                   }
                   return null;
                 },
               ),
 
-              if (_allMembersEqually && totalPreview > 0) ...[
+              if (typedAmount > 0) ...[
                 const SizedBox(height: 10),
                 Container(
                   padding:
@@ -230,22 +265,43 @@ class _AddDepositSheetState extends ConsumerState<AddDepositSheet> {
                     color: theme.colorScheme.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '${s.totalAdded} (${members.length}×)',
-                        style: theme.textTheme.bodyMedium
-                            ?.copyWith(fontWeight: FontWeight.w600),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              s.totalAdded,
+                              style: theme.textTheme.bodyMedium
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          Text(
+                            CurrencyFormatter.format(
+                              typedAmount,
+                              widget.group.currency,
+                              showSign: true,
+                            ),
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        CurrencyFormatter.format(
-                            totalPreview, widget.group.currency),
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: theme.colorScheme.primary,
+                      if (_splitTotalEqually && members.length > 1) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          s.isArabic
+                              ? 'يُسجل ${CurrencyFormatter.format(perMemberPreview, widget.group.currency)} باسم كل عضو من الأعضاء الـ ${members.length}'
+                              : 'Recorded as ${CurrencyFormatter.format(perMemberPreview, widget.group.currency)} for each of the ${members.length} roommates',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

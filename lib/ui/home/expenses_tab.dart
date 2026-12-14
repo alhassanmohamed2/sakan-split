@@ -13,6 +13,7 @@ import '../../models/pool_deposit.dart';
 import '../../providers/app_providers.dart';
 import '../sheets/add_deposit_sheet.dart';
 import '../sheets/add_expense_sheet.dart';
+import '../sheets/expense_detail_sheet.dart';
 import '../widgets/expense_tile.dart';
 import '../widgets/ux_feedback_widgets.dart';
 
@@ -244,7 +245,7 @@ class _ExpensesTabState extends ConsumerState<ExpensesTab> {
                     ),
                   )
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 124),
                     itemCount: filteredExpenses.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
@@ -256,15 +257,17 @@ class _ExpensesTabState extends ConsumerState<ExpensesTab> {
                         currency: widget.group.currency,
                         totalMemberCount: memberCount,
                         canDelete: canModify,
-                        onTap: canModify
-                            ? () => AddExpenseSheet.show(
-                                  context,
-                                  group: widget.group,
-                                  period: widget.period,
-                                  currentMember: currentMember,
-                                  existingExpense: exp,
-                                )
-                            : null,
+                        onTap: () => ExpenseDetailSheet.show(
+                          context,
+                          expense: exp,
+                          group: widget.group,
+                          period: widget.period,
+                          currentMember: currentMember,
+                          canModify: canModify,
+                          onDelete: canModify
+                              ? () => _deleteExpenseWithUndo(exp)
+                              : null,
+                        ),
                         onDelete: () => _deleteExpenseWithUndo(exp),
                       );
                     },

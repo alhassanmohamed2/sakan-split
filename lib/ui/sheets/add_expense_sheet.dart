@@ -146,6 +146,7 @@ class _AddExpenseSheetState extends ConsumerState<AddExpenseSheet> {
         await repo.addExpense(
           groupId: widget.group.id,
           periodId: widget.period.id,
+          currency: widget.group.currency,
           title: _titleCtrl.text,
           amount: amount,
           category: _category,

@@ -9,8 +9,10 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/settlement_share_formatter.dart';
 import '../../models/apartment_group.dart';
 import '../../models/billing_period.dart';
+import '../../models/settlement.dart';
 import '../../providers/app_providers.dart';
 import '../sheets/manage_period_sheet.dart';
+import '../sheets/split_guide_sheet.dart';
 import '../widgets/member_balance_tile.dart';
 import '../widgets/ux_feedback_widgets.dart';
 
@@ -25,6 +27,9 @@ class SettlementsTab extends ConsumerWidget {
   final ApartmentGroup group;
   final BillingPeriod period;
   final String currentUserId;
+
+  String get _actorName =>
+      group.members[currentUserId]?.displayName ?? 'Member';
 
   Future<void> _confirmClosePeriod(
     BuildContext context,
@@ -57,6 +62,9 @@ class SettlementsTab extends ConsumerWidget {
       await ref.read(firestoreRepositoryProvider).closePeriod(
             groupId: group.id,
             periodId: period.id,
+            periodTitle: period.title,
+            actorId: currentUserId,
+            actorName: _actorName,
             finalTransfers: report.transfers,
           );
     }
@@ -78,6 +86,29 @@ class SettlementsTab extends ConsumerWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(s.summaryCopied),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _nudgeRoommate(
+    BuildContext context,
+    WidgetRef ref,
+    SettlementTransfer transfer,
+  ) async {
+    final s = AppStrings.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    HapticFeedback.lightImpact();
+    await ref.read(firestoreRepositoryProvider).sendGentleNudge(
+          groupId: group.id,
+          currency: group.currency,
+          senderId: currentUserId,
+          senderName: _actorName,
+          transfer: transfer,
+        );
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(s.nudgeSent),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -253,12 +284,22 @@ class SettlementsTab extends ConsumerWidget {
                         ],
                       ),
                     ),
+                    if (!t.isSettled && t.fromId != currentUserId)
+                      IconButton(
+                        onPressed: () => _nudgeRoommate(context, ref, t),
+                        icon: const Icon(Icons.waving_hand_rounded,
+                            size: 19, color: AppColors.warning),
+                        tooltip: s.sendNudge,
+                      ),
                     FilledButton.tonal(
                       onPressed: () {
                         HapticFeedback.selectionClick();
                         ref.read(firestoreRepositoryProvider).toggleSettlement(
                               groupId: group.id,
                               periodId: period.id,
+                              currency: group.currency,
+                              actorId: currentUserId,
+                              actorName: _actorName,
                               transfer: t,
                             );
                       },
@@ -286,13 +327,30 @@ class SettlementsTab extends ConsumerWidget {
 
         const SizedBox(height: 16),
 
-        // Full Per-Member Breakdown
-        Text(
-          s.memberBreakdown,
-          style:
-              theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+        // Full Per-Member Breakdown + Explainer Button
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                s.memberBreakdown,
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => SplitGuideSheet.show(
+                context,
+                currency: group.currency,
+              ),
+              icon: const Icon(Icons.help_outline_rounded, size: 17),
+              label: Text(
+                s.isArabic ? 'شرح الحسبة' : 'How it works',
+                style: const TextStyle(fontSize: 12.5),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         for (final summary in report.memberSummaries) ...[
           MemberBalanceTile(
             summary: summary,
